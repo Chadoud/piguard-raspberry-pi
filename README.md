@@ -1,121 +1,179 @@
-# The PiGuard - Video Surveillance with Raspberry Pi and Telegram Notifications
+# PiGuard
 
-![mainpic](https://github.com/Chadoud/Visual-Detection-with-RasberryPi/assets/93930441/9278d049-53f9-4073-9e79-b1c1b27999ad)
+PiGuard is a small Raspberry Pi + camera project that watches a room and pings me on
+Telegram when a person has been in frame for a few seconds. It's a personal
+prototype, not a finished surveillance product — no cloud dashboard, no
+recording, no multi-camera support. Just detection + a text alert.
 
+![PiGuard architecture](assets/architecture.png)
 
+## Why I built it
 
-## Overview
-PiGuard is a project designed to use a Raspberry Pi and a camera to monitor a specified area. The system uses OpenCV and a pre-trained deep learning model to detect the presence of a person and sends notifications via Telegram when someone has been standing in the area for 3 seconds and can be adapted for different time laps and subjects such as animals, objects, ...
+I wanted to know when someone walked into my home office without setting up a
+whole NVR/camera system. A Raspberry Pi, a cheap camera module, and a
+pre-trained object detection model turned out to be enough. The original
+version was a single 90-line script I hacked together and ran directly on the
+Pi. It worked, mostly — except for a timing bug that meant the "already
+notified" flag never actually existed, so the notification logic broke
+depending on how you read it. This repo is the cleaned-up version: a real
+package, tests, config via environment variables instead of hardcoded paths,
+and the bug actually fixed.
 
-## Features
-- Real-time detection using OpenCV and TensorFlow models.
-- Sends notifications via Telegram when a person is detected for specified durations.
-- Configurable detection thresholds and notification intervals.
+## How it works
 
-## Components
-- Raspberry Pi (tested with Raspberry Pi 4 and 5), with at least 4GB of RAM and a Pi fan 
-- Camera module compatible with Raspberry Pi
-- Internet connection
-- Telegram bot for notifications
+1. `camera.py` grabs a frame from the Pi camera (via `picamera2`).
+2. `detection.py` runs the frame through an OpenCV DNN model (SSD MobileNet
+   v3, trained on COCO) and returns bounding boxes + class names + confidence.
+3. Detections are filtered down to the classes/confidence you care about
+   (default: `person` above 0.55 confidence).
+4. `DetectionTracker` tracks how long a matching object has been
+   *continuously* visible.
+5. Once it's been visible for `DETECTION_DURATION_SECONDS`, and the
+   notification cooldown has elapsed, `notifications.py` sends a plain-text
+   Telegram message.
+6. The loop repeats — `main.py` just wires steps 1-5 together frame by frame.
 
-## Setup Instructions
+![PiGuard demo](assets/demo.png)
 
-### 1. Setting Up the Raspberry Pi
-1. Install Raspbian OS (Bullseye for Pi 4 or Bookwrom for Pi 5) with preferably a 64bit version.
-2. Install your camera module and fan.
-4. Ensure your Raspberry Pi is connected to the internet.
+## Detection timing
 
-### 2. Install Required Libraries
-Open a terminal and run the following commands to install the necessary libraries:
+This is the part that was actually broken in the original script. The old
+code referenced a variable (`detected_for_3_seconds`) that was never defined
+anywhere — it initialized `detected_for_5_seconds` and
+`detected_for_5_minutes` instead, so the "have I already sent this
+notification" check would blow up the first time a person was detected.
+
+`DetectionTracker` (in `src/piguard/detection.py`) replaces that with an
+explicit state machine:
+
+- An object must be visible for `DETECTION_DURATION_SECONDS` **continuously**
+  (any gap resets the timer) before it counts.
+- Once it fires, it won't fire again for the *same* continuous visibility
+  streak — no repeat pings while someone just stands there.
+- A separate `NOTIFICATION_COOLDOWN_SECONDS` cooldown also has to elapse
+  before the *next* notification, even if the person left and came back.
+
+This is covered by `tests/test_detection_timing.py` using a fake, controllable
+clock — no need to actually wait 3 seconds for the test suite to run.
+
+## Hardware tested
+
+Tested on one Raspberry Pi Camera Module setup (Raspberry Pi + first-party
+camera module, running Raspberry Pi OS). It should work on any Pi that can run
+`picamera2` and OpenCV, but I haven't tried every Pi/camera combination people
+might use, so treat other configurations as "probably fine, not verified."
+
+## Installation
+
+On the Raspberry Pi:
 
 ```bash
 sudo apt-get update
-sudo apt-get install python3-opencv python3-picamera2 python3-requests
+sudo apt-get install -y python3-opencv python3-picamera2 python3-pip
+
+git clone https://github.com/Chadoud/piguard-raspberry-pi.git
+cd piguard-raspberry-pi
+
+python3 -m pip install -r requirements.txt
+python3 -m pip install -e .
+
+./scripts/download_model.sh
 ```
 
-Test your camera module by running: 
+`scripts/download_model.sh` fetches the model weights file
+(`frozen_inference_graph.pb`, ~13MB) into `./models/`. It's intentionally not
+committed to this repo — binary blobs don't belong in git history. The
+`coco.names` class list and the model's `.pbtxt` config are small text files
+and are committed under `models/`.
+
+## Configuration (.env)
+
+Copy `.env.example` to `.env` and fill in your own values:
 
 ```bash
-libcamera-still -o test.jpg
+cp .env.example .env
 ```
 
+| Variable | Default | Meaning |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | *(required)* | Token from [@BotFather](https://t.me/BotFather) |
+| `TELEGRAM_CHAT_ID` | *(required)* | Chat ID that receives alerts |
+| `DETECTION_CLASSES` | `person` | Comma-separated `coco.names` classes to watch for |
+| `DETECTION_THRESHOLD` | `0.55` | Minimum detection confidence (0-1) |
+| `DETECTION_DURATION_SECONDS` | `3` | Continuous visibility required before notifying |
+| `NOTIFICATION_COOLDOWN_SECONDS` | `60` | Minimum time between notifications |
+| `MODEL_DIR` | `./models` | Where the model files live |
+| `CLASS_NAMES_FILE` | `coco.names` | Filename inside `MODEL_DIR` |
+| `MODEL_CONFIG` | `ssd_mobilenet_v3_large_coco_2020_01_14.pbtxt` | Filename inside `MODEL_DIR` |
+| `MODEL_WEIGHTS` | `frozen_inference_graph.pb` | Filename inside `MODEL_DIR` |
 
-### 3. Set Up the Telegram Bot
+To get your `TELEGRAM_BOT_TOKEN`: talk to `@BotFather` on Telegram, run
+`/newbot`, and copy the token it gives you. To get `TELEGRAM_CHAT_ID`: send
+your new bot any message, then visit
+`https://api.telegram.org/bot<TOKEN>/getUpdates` and read the `chat.id` field
+from the JSON response.
 
-a) Open Telegram and search for the "BotFather".
+## Running it
 
-b) Start a chat with the BotFather and use the command /newbot to create a new bot.
-
-c) Follow the instructions to set a name and username for your bot.
-
-d) Once created, you will receive an API token. Keep this token secure.
-
-c) Send a random message to your bot.
-
-
-### 4. Obtain Your Telegram Chat ID
-
-Run:
 ```bash
-nano get_chat_id.py
+python3 -m piguard.main
 ```
 
-Paste in the following code:
-```python
-import requests
+or, since it's installed as a console script:
 
-# Change 'YOUR_BOT_TOKEN' by your given API token.
-BOT_TOKEN = 'YOUR_BOT_TOKEN'
-url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
-
-response = requests.get(url)
-data = response.json()
-
-print(data)
-```
-Press "ctlr+x" to save, then "y" and "Enter" to save changes
-
-Run the script in a terminal:
 ```bash
-python3 get_chat_id.py
+piguard
 ```
 
-Look for the chat object inside the message object in the JSON response. The id field within the chat object is your chat_id.
+Add `--preview` to also open a live OpenCV window with bounding boxes drawn
+(requires a display attached to the Pi; not needed for headless setups).
 
-Keep YOUR_BOT_TOKEN (API Token) and YOUR_CHAT_ID (chat_id value) for the adaptation of the main "py_guard.py" file.
+## Testing
 
+Tests run on a regular machine (Mac/Linux/CI) — no Pi, camera, or model files
+required. Camera access is abstracted behind `FrameSource`, and the detection
+timing logic is tested independently of OpenCV/TensorFlow.
 
-### 5. Download Model Files
-
-Download the files:
 ```bash
-cd Desktop
-mkdir Object_Detection_Files
-cd Object_Detection_Files
-wget https://raw.githubusercontent.com/Chadoud/Visual-Detection-with-RasberryPi/main/coco.names
-wget https://raw.githubusercontent.com/Chadoud/Visual-Detection-with-RasberryPi/main/ssd_mobilenet_v3_large_coco_2020_01_14.pbtxt
-wget https://github.com/Chadoud/Visual-Detection-with-RasberryPi/raw/main/frozen_inference_graph.pb
-wget https://raw.githubusercontent.com/Chadoud/Visual-Detection-with-RasberryPi/main/pi_guard.py
+python3 -m pip install -r requirements.txt
+python3 -m pip install -e .
+pytest -v
 ```
 
+CI (`.github/workflows/ci.yml`) runs the same suite on every push to `main`.
 
-## Personalise your model in the "py_guard.py" file: 
-As the model is pretrained, you can find all the detectable objects in the coco.names file and
-addapt the detection model by changing the "objects" value contained in the "getObjects" function. 
+## Privacy
 
-for example: 
+- All detection runs locally on the Pi. Frames never leave the device.
+- Notifications are **text only** — no image, video, or frame is ever sent
+  to Telegram or anywhere else.
+- Nothing is stored to disk by default; frames are processed and discarded.
 
-def getObjects(img, thres, nms, draw=True, objects=["dog"])
+## Limitations
 
+- Single camera, single detection class set at a time (though multiple
+  classes can be configured).
+- No web UI or history — the only output is a Telegram message.
+- SSD MobileNet v3 is fast enough for a Pi but not as accurate as larger
+  models; expect occasional missed or false detections.
+- No motion-based pre-filtering, so it's always running full inference on
+  every frame — fine for a Pi 4/5, may struggle on older boards.
+- I've only run this on one physical setup (see "Hardware tested" above), so
+  YMMV on other Pi/camera combinations.
 
+## What I learned
 
+- Global mutable state in a "loop" script is exactly how you end up with a
+  bug like `detected_for_3_seconds` never being defined — splitting the
+  timing logic into its own testable class made the bug obvious and easy to
+  fix for good.
+- Deferring hardware-specific imports (`picamera2`) instead of importing them
+  at module load time is what makes it possible to run and test the same
+  codebase on a Pi *and* on a laptop/CI.
+- Text-only notifications are a deliberate privacy trade-off: less useful
+  than an attached photo, but a lot easier to reason about in terms of what
+  leaves the device.
 
-### 6. Run the Script
-Execute your script to start monitoring:
+## License
 
-``` bash 
-python3 pi_guard.py
-```
-
-### License
-This project is licensed under the MIT License.
+MIT — see [LICENSE](LICENSE).
