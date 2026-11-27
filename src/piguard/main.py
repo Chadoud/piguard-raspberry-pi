@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import argparse
 import logging
+import tempfile
 import time
+from pathlib import Path
 
-from .camera import PiCamera2FrameSource
+from .camera import FrameSource, PiCamera2FrameSource
 from .config import Config, load_config
 from .detection import DetectionTracker, ObjectDetector, get_objects
-from .notifications import send_telegram_message
+from .notifications import send_telegram_message, send_telegram_video
+from .recording import record_clip
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +30,42 @@ logger = logging.getLogger(__name__)
 def _load_class_names(config: Config) -> list[str]:
     with open(config.class_names_path) as f:
         return f.read().rstrip("\n").split("\n")
+
+
+def _send_video_alert(config: Config, camera: FrameSource, message: str) -> bool:
+    """Record a short clip and send it to Telegram. Returns True on success.
+
+    The clip only ever exists in a temporary directory that is deleted as
+    soon as this function returns, whether or not sending succeeded.
+    """
+    logger.info("Recording %.0fs clip...", config.video_duration_seconds)
+    with tempfile.TemporaryDirectory(prefix="piguard-") as tmp_dir:
+        clip_path = Path(tmp_dir) / "alert.mp4"
+        if not record_clip(
+            camera, config.video_duration_seconds, config.video_fps, clip_path
+        ):
+            return False
+        return send_telegram_video(
+            config.telegram_bot_token,
+            config.telegram_chat_id,
+            clip_path,
+            caption=message,
+        )
+
+
+def send_alert(config: Config, camera: FrameSource, message: str) -> bool:
+    """Send an alert: a video clip if enabled, falling back to plain text.
+
+    Returns True if either the video or the text message was sent.
+    """
+    if config.video_enabled:
+        if _send_video_alert(config, camera, message):
+            return True
+        logger.warning("Video alert failed; falling back to a text message.")
+
+    return send_telegram_message(
+        config.telegram_bot_token, config.telegram_chat_id, message
+    )
 
 
 def run(config: Config | None = None, show_preview: bool = False) -> None:
@@ -64,9 +103,9 @@ def run(config: Config | None = None, show_preview: bool = False) -> None:
             should_notify = tracker.update(is_target_visible=bool(matches))
             if should_notify:
                 names = ", ".join(sorted({d.class_name for d in matches}))
-                sent = send_telegram_message(
-                    config.telegram_bot_token,
-                    config.telegram_chat_id,
+                sent = send_alert(
+                    config,
+                    camera,
                     f"PiGuard: {names} detected for "
                     f"{config.detection_duration_seconds:.0f}s+",
                 )

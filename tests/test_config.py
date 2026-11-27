@@ -10,6 +10,9 @@ def test_defaults_when_env_missing(monkeypatch, tmp_path):
     monkeypatch.delenv("DETECTION_THRESHOLD", raising=False)
     monkeypatch.delenv("DETECTION_DURATION_SECONDS", raising=False)
     monkeypatch.delenv("NOTIFICATION_COOLDOWN_SECONDS", raising=False)
+    monkeypatch.delenv("VIDEO_ENABLED", raising=False)
+    monkeypatch.delenv("VIDEO_DURATION_SECONDS", raising=False)
+    monkeypatch.delenv("VIDEO_FPS", raising=False)
     monkeypatch.delenv("MODEL_DIR", raising=False)
 
     missing_env_file = tmp_path / "does-not-exist.env"
@@ -21,7 +24,26 @@ def test_defaults_when_env_missing(monkeypatch, tmp_path):
     assert config.detection_threshold == 0.55
     assert config.detection_duration_seconds == 3.0
     assert config.notification_cooldown_seconds == 60.0
+    assert config.video_enabled is True
+    assert config.video_duration_seconds == 5.0
+    assert config.video_fps == 15.0
     assert config.model_dir == Path("./models")
+
+
+def test_video_settings_from_env_file(monkeypatch, tmp_path):
+    for key in ("VIDEO_ENABLED", "VIDEO_DURATION_SECONDS", "VIDEO_FPS"):
+        monkeypatch.delenv(key, raising=False)
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "VIDEO_ENABLED=false\nVIDEO_DURATION_SECONDS=8\nVIDEO_FPS=10\n"
+    )
+
+    config = load_config(env_file=env_file)
+
+    assert config.video_enabled is False
+    assert config.video_duration_seconds == 8.0
+    assert config.video_fps == 10.0
 
 
 def test_loads_from_env_file(monkeypatch, tmp_path):

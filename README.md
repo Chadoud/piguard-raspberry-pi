@@ -1,9 +1,10 @@
 # PiGuard
 
 PiGuard is a small Raspberry Pi + camera project that watches a room and pings me on
-Telegram when a person has been in frame for a few seconds. It's a personal
-prototype, not a finished surveillance product — no cloud dashboard, no
-recording, no multi-camera support. Just detection + a text alert.
+Telegram when a person has been in frame for a few seconds, with a short video
+clip attached. It's a personal prototype, not a finished surveillance product —
+no cloud dashboard, no continuous recording, no multi-camera support. Just
+detection + a short alert clip (or a text alert if you turn video off).
 
 ![PiGuard architecture](assets/architecture.png)
 
@@ -29,9 +30,13 @@ and the bug actually fixed.
 4. `DetectionTracker` tracks how long a matching object has been
    *continuously* visible.
 5. Once it's been visible for `DETECTION_DURATION_SECONDS`, and the
-   notification cooldown has elapsed, `notifications.py` sends a plain-text
-   Telegram message.
+   notification cooldown has elapsed, `recording.py` records the next
+   `VIDEO_DURATION_SECONDS` (default 5) of video, encodes it to an H.264 MP4
+   with `ffmpeg`, and `notifications.py` sends it to Telegram with a caption.
+   If recording or uploading fails (or `VIDEO_ENABLED=false`), it falls back
+   to a plain-text Telegram message.
 6. The loop repeats — `main.py` just wires steps 1-5 together frame by frame.
+   Detection is paused while a clip is being recorded and sent.
 
 ![PiGuard demo](assets/demo.png)
 
@@ -69,7 +74,7 @@ On the Raspberry Pi:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y python3-opencv python3-picamera2 python3-pip
+sudo apt-get install -y python3-opencv python3-picamera2 python3-pip ffmpeg
 
 git clone https://github.com/Chadoud/piguard-raspberry-pi.git
 cd piguard-raspberry-pi
@@ -85,6 +90,11 @@ python3 -m pip install -e .
 committed to this repo — binary blobs don't belong in git history. The
 `coco.names` class list and the model's `.pbtxt` config are small text files
 and are committed under `models/`.
+
+`ffmpeg` is needed to encode the alert clips. The Raspberry Pi 5 has no
+hardware H.264 encoder, so encoding is done in software (`libx264` with the
+`ultrafast` preset, which keeps it quick at 640x480). If `ffmpeg` is missing,
+PiGuard logs an error and sends text-only alerts instead.
 
 ## Configuration (.env)
 
@@ -102,6 +112,9 @@ cp .env.example .env
 | `DETECTION_THRESHOLD` | `0.55` | Minimum detection confidence (0-1) |
 | `DETECTION_DURATION_SECONDS` | `3` | Continuous visibility required before notifying |
 | `NOTIFICATION_COOLDOWN_SECONDS` | `60` | Minimum time between notifications |
+| `VIDEO_ENABLED` | `true` | Send a video clip with the alert (`false` = text only) |
+| `VIDEO_DURATION_SECONDS` | `5` | Length of the alert clip, recorded after the detection fires |
+| `VIDEO_FPS` | `15` | Maximum frames per second in the clip |
 | `MODEL_DIR` | `./models` | Where the model files live |
 | `CLASS_NAMES_FILE` | `coco.names` | Filename inside `MODEL_DIR` |
 | `MODEL_CONFIG` | `ssd_mobilenet_v3_large_coco_2020_01_14.pbtxt` | Filename inside `MODEL_DIR` |
@@ -144,16 +157,23 @@ CI (`.github/workflows/ci.yml`) runs the same suite on every push to `main`.
 
 ## Privacy
 
-- All detection runs locally on the Pi. Frames never leave the device.
-- Notifications are **text only** — no image, video, or frame is ever sent
-  to Telegram or anywhere else.
-- Nothing is stored to disk by default; frames are processed and discarded.
+- All detection runs locally on the Pi. Frames are only processed in memory
+  and discarded.
+- Nothing leaves the device unless a detection fires. When it does, a short
+  clip (default 5 seconds) is sent to your Telegram chat via the Telegram Bot
+  API, so it passes through Telegram's servers. Set `VIDEO_ENABLED=false` to
+  send text only.
+- The clip is written to a temporary directory only long enough to upload it
+  and is deleted right after, whether or not the upload succeeded. No video is
+  kept on the Pi.
 
 ## Limitations
 
 - Single camera, single detection class set at a time (though multiple
   classes can be configured).
 - No web UI or history — the only output is a Telegram message.
+- The clip covers the 5 seconds *after* the alert fires, not the moments
+  before, and detection is paused while it records and uploads.
 - SSD MobileNet v3 is fast enough for a Pi but not as accurate as larger
   models; expect occasional missed or false detections.
 - No motion-based pre-filtering, so it's always running full inference on
@@ -170,9 +190,12 @@ CI (`.github/workflows/ci.yml`) runs the same suite on every push to `main`.
 - Deferring hardware-specific imports (`picamera2`) instead of importing them
   at module load time is what makes it possible to run and test the same
   codebase on a Pi *and* on a laptop/CI.
-- Text-only notifications are a deliberate privacy trade-off: less useful
-  than an attached photo, but a lot easier to reason about in terms of what
-  leaves the device.
+- Alerts started out text-only as a deliberate privacy trade-off: easy to
+  reason about in terms of what leaves the device. A short clip is far more
+  useful for telling a real alert from a false one, so video is now the
+  default, with `VIDEO_ENABLED=false` to go back to text only. Recording the
+  clip to a temp file that is always deleted keeps "nothing is stored on the
+  Pi" true.
 
 ## License
 

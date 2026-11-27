@@ -31,6 +31,10 @@ class Config:
             visible before a notification is sent.
         notification_cooldown_seconds: Minimum time between two notifications,
             to avoid spamming the same chat repeatedly.
+        video_enabled: Send a short video clip with the alert instead of text only.
+        video_duration_seconds: Length of the alert clip, recorded right after
+            the detection fires.
+        video_fps: Maximum frames per second stored in the clip.
         model_dir: Directory containing the model files.
         class_names_file: Filename (relative to model_dir) with one class name per line.
         model_config: Filename (relative to model_dir) of the model's .pbtxt config.
@@ -43,6 +47,9 @@ class Config:
     detection_threshold: float = 0.55
     detection_duration_seconds: float = 3.0
     notification_cooldown_seconds: float = 60.0
+    video_enabled: bool = True
+    video_duration_seconds: float = 5.0
+    video_fps: float = 15.0
     model_dir: Path = field(default_factory=lambda: Path("./models"))
     class_names_file: str = "coco.names"
     model_config: str = "ssd_mobilenet_v3_large_coco_2020_01_14.pbtxt"
@@ -87,6 +94,9 @@ def load_config(env_file: str | Path | None = ".env") -> Config:
         notification_cooldown_seconds=float(
             os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "60")
         ),
+        video_enabled=_get_bool(os.getenv("VIDEO_ENABLED", "true")),
+        video_duration_seconds=float(os.getenv("VIDEO_DURATION_SECONDS", "5")),
+        video_fps=float(os.getenv("VIDEO_FPS", "15")),
         model_dir=Path(os.getenv("MODEL_DIR", "./models")),
         class_names_file=os.getenv("CLASS_NAMES_FILE", "coco.names"),
         model_config=os.getenv(
