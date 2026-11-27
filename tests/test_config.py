@@ -25,7 +25,7 @@ def test_defaults_when_env_missing(monkeypatch, tmp_path):
     assert config.detection_duration_seconds == 3.0
     assert config.notification_cooldown_seconds == 60.0
     assert config.video_enabled is True
-    assert config.video_duration_seconds == 5.0
+    assert config.video_duration_seconds == 20.0
     assert config.video_fps == 15.0
     assert config.model_dir == Path("./models")
 

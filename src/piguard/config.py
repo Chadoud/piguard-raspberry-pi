@@ -48,7 +48,7 @@ class Config:
     detection_duration_seconds: float = 3.0
     notification_cooldown_seconds: float = 60.0
     video_enabled: bool = True
-    video_duration_seconds: float = 5.0
+    video_duration_seconds: float = 20.0
     video_fps: float = 15.0
     model_dir: Path = field(default_factory=lambda: Path("./models"))
     class_names_file: str = "coco.names"
@@ -95,7 +95,7 @@ def load_config(env_file: str | Path | None = ".env") -> Config:
             os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "60")
         ),
         video_enabled=_get_bool(os.getenv("VIDEO_ENABLED", "true")),
-        video_duration_seconds=float(os.getenv("VIDEO_DURATION_SECONDS", "5")),
+        video_duration_seconds=float(os.getenv("VIDEO_DURATION_SECONDS", "20")),
         video_fps=float(os.getenv("VIDEO_FPS", "15")),
         model_dir=Path(os.getenv("MODEL_DIR", "./models")),
         class_names_file=os.getenv("CLASS_NAMES_FILE", "coco.names"),

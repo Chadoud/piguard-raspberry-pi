@@ -23,7 +23,7 @@ def test_video_is_sent_with_caption_and_no_text(mock_record, mock_video, mock_te
     assert send_alert(_config(), camera, MESSAGE) is True
 
     mock_record.assert_called_once()
-    assert mock_record.call_args.args[:3] == (camera, 5.0, 15.0)
+    assert mock_record.call_args.args[:3] == (camera, 20.0, 15.0)
     mock_video.assert_called_once()
     assert mock_video.call_args.kwargs["caption"] == MESSAGE
     mock_text.assert_not_called()

@@ -31,7 +31,7 @@ and the bug actually fixed.
    *continuously* visible.
 5. Once it's been visible for `DETECTION_DURATION_SECONDS`, and the
    notification cooldown has elapsed, `recording.py` records the next
-   `VIDEO_DURATION_SECONDS` (default 5) of video, encodes it to an H.264 MP4
+   `VIDEO_DURATION_SECONDS` (default 20) of video, encodes it to an H.264 MP4
    with `ffmpeg`, and `notifications.py` sends it to Telegram with a caption.
    If recording or uploading fails (or `VIDEO_ENABLED=false`), it falls back
    to a plain-text Telegram message.
@@ -113,7 +113,7 @@ cp .env.example .env
 | `DETECTION_DURATION_SECONDS` | `3` | Continuous visibility required before notifying |
 | `NOTIFICATION_COOLDOWN_SECONDS` | `60` | Minimum time between notifications |
 | `VIDEO_ENABLED` | `true` | Send a video clip with the alert (`false` = text only) |
-| `VIDEO_DURATION_SECONDS` | `5` | Length of the alert clip, recorded after the detection fires |
+| `VIDEO_DURATION_SECONDS` | `20` | Length of the alert clip, recorded after the detection fires |
 | `VIDEO_FPS` | `15` | Maximum frames per second in the clip |
 | `MODEL_DIR` | `./models` | Where the model files live |
 | `CLASS_NAMES_FILE` | `coco.names` | Filename inside `MODEL_DIR` |
@@ -160,7 +160,7 @@ CI (`.github/workflows/ci.yml`) runs the same suite on every push to `main`.
 - All detection runs locally on the Pi. Frames are only processed in memory
   and discarded.
 - Nothing leaves the device unless a detection fires. When it does, a short
-  clip (default 5 seconds) is sent to your Telegram chat via the Telegram Bot
+  clip (default 20 seconds) is sent to your Telegram chat via the Telegram Bot
   API, so it passes through Telegram's servers. Set `VIDEO_ENABLED=false` to
   send text only.
 - The clip is written to a temporary directory only long enough to upload it
@@ -172,8 +172,12 @@ CI (`.github/workflows/ci.yml`) runs the same suite on every push to `main`.
 - Single camera, single detection class set at a time (though multiple
   classes can be configured).
 - No web UI or history — the only output is a Telegram message.
-- The clip covers the 5 seconds *after* the alert fires, not the moments
-  before, and detection is paused while it records and uploads.
+- The clip covers the seconds *after* the alert fires (20 by default), not the
+  moments before, and detection is paused while it records and uploads.
+- The clip's frames are held in memory until it is encoded: roughly 14 MB per
+  second at 640x480 and 15 fps, so about 275 MB for 20 seconds. That is fine on
+  a 4 GB Pi, but keep it in mind before setting a much longer
+  `VIDEO_DURATION_SECONDS`. Telegram also caps bot uploads at 50 MB.
 - SSD MobileNet v3 is fast enough for a Pi but not as accurate as larger
   models; expect occasional missed or false detections.
 - No motion-based pre-filtering, so it's always running full inference on
