@@ -40,6 +40,10 @@ and the bug actually fixed.
 
 ![PiGuard demo](assets/demo.png)
 
+Example alert clip, sped up to fit the README (the real clip is 20 seconds):
+
+![PiGuard alert clip](assets/demo.gif)
+
 ## Detection timing
 
 This is the part that was actually broken in the original script. The old
